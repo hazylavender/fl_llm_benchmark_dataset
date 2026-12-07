@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!requirements.txt
+!pipeline.py
+!ca_parliament_v2.py
+!gbr_parliament.py
+!us_congress.py
+!postprocess.py
+!biorxiv.py
+!utils.py
+!tests/
+!tests/test_pipeline.py

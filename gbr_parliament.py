@@ -10,7 +10,8 @@ import argparse
 
 def getDebateUrls(start_date: datetime, end_date: datetime):
     # get all the urls in https://www.theyworkforyou.com/pwdata/scrapedxml/debates/ after start date
-    response = requests.get('https://www.theyworkforyou.com/pwdata/scrapedxml/debates/')
+    response = requests.get('https://www.theyworkforyou.com/pwdata/scrapedxml/debates/', timeout=60)
+    response.raise_for_status()
     soup = BeautifulSoup(response.content, 'html.parser')
 
     rows = soup.find_all('tr')
@@ -32,9 +33,8 @@ def getDebateUrls(start_date: datetime, end_date: datetime):
 def getSpeeches(url:str):
     # input e.g. https://www.theyworkforyou.com/pwdata/scrapedxml/debates/debates2024-07-26b.xml
     try:
-        response = requests.get(url)
-        if response.status_code != 200:
-            return
+        response = requests.get(url, timeout=60)
+        response.raise_for_status()
         soup = BeautifulSoup(response.content,features="xml") #pip3 install lxml
         speeches = soup.find_all('speech')
         result = []
@@ -90,7 +90,6 @@ if __name__ == '__main__':
     result_dir = './result/gbr'
     if not os.path.exists(result_dir):
         os.makedirs(result_dir)
-    if result:
-        print(len(result))
-        with open(os.path.join(result_dir,f'{datetime.strftime(start_date, "%Y-%m")}.json'), 'w') as fw:
-            json.dump(result, fw, indent=2)
+    print(len(result))
+    with open(os.path.join(result_dir, f'{datetime.strftime(start_date, "%Y-%m")}.json'), 'w') as fw:
+        json.dump(result, fw, indent=2)

@@ -23,16 +23,10 @@ def get_speech_data(date: datetime):
 
     while next_url:
         try:
-            response = requests.get(next_url, params=params if next_url == speeches_endpoint else None, headers=headers)
-            if response.status_code != 200:
-                print(f"Warning: Skipping {next_url} due to HTTP {response.status_code}")
-                break
-
-            # Check response content exists before parsing
+            response = requests.get(next_url, params=params if next_url == speeches_endpoint else None, headers=headers, timeout=60)
+            response.raise_for_status()
             if not response.content.strip():
-                print(f"Warning: Empty response content at {next_url}, stopping.")
-                break
-
+                raise RuntimeError("Empty Canadian API response")
             data = response.json()
 
             for item in data.get('objects', []):
@@ -64,13 +58,12 @@ def get_speech_data(date: datetime):
 
         except Exception as e:
             print(f"Error fetching data from {next_url}: {e}")
-            # raise e
-            continue
+            raise
 
     return all_speeches
     
 def extract_text_from_html(html: str) -> str:
-    soup = BeautifulSoup(html, 'html.parser')
+    soup = BeautifulSoup(html or '', 'html.parser')
     return soup.get_text(separator=' ', strip=True)
 
 if __name__ == '__main__':    

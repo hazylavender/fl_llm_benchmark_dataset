@@ -36,16 +36,16 @@ if __name__ == '__main__':
     count = 100
     result = []
     while (count == 100):
-        # Move cursor to the next 100 since every response can only return 100 results.
-        cursor += 100
         url = f'https://api.biorxiv.org/details/biorxiv/{start_date_str}/{end_date_str}/{cursor}'
-        content = requests.get(url).json()
-        messages = content.get('messages',[])
-        if messages and messages[0].get('status', '') == 'ok':
-            count = messages[0]['count']
-        else:
-            count = 0
+        response = requests.get(url, timeout=60)
+        response.raise_for_status()
+        content = response.json()
+        messages = content.get('messages', [])
+        if not messages or messages[0].get('status') != 'ok':
+            raise RuntimeError("Unexpected bioRxiv API response")
         collection = content.get('collection', [])
+        count = len(collection)
+        cursor += count
         collection = filter_license(collection)
         if collection:
             result.extend(collection)
