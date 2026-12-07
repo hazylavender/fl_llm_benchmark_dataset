@@ -6,35 +6,61 @@ from unidecode import unidecode
 from utils import get_start_and_end_dates, clean_text
 import os
 import argparse
+import time
+import re
+from urllib.parse import urljoin
+
+
+DEBATES_URL = 'https://www.theyworkforyou.com/pwdata/scrapedxml/debates/'
+RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
+
+
+def fetch_url(url, attempts=5):
+    """Retry transient failures without silently dropping debate records."""
+    if attempts < 1:
+        raise ValueError('attempts must be positive')
+    for attempt in range(attempts):
+        retry_after = None
+        try:
+            response = requests.get(url, timeout=(20, 120), headers={'User-Agent': 'FL-LLM-Benchmark-Dataset/1.0 (research dataset collector)'})
+            response.raise_for_status()
+            return response
+        except requests.HTTPError as exc:
+            if exc.response is None or exc.response.status_code not in RETRYABLE_STATUS or attempt == attempts - 1:
+                raise
+            retry_after = exc.response.headers.get('Retry-After')
+        except (requests.ConnectionError, requests.Timeout):
+            if attempt == attempts - 1:
+                raise
+        delay = 5 * 2 ** attempt
+        if retry_after and retry_after.isdigit():
+            delay = max(delay, int(retry_after))
+        print(f'UK request failed; retrying in {delay}s ({attempt + 2}/{attempts}): {url}', flush=True)
+        time.sleep(delay)
 
 
 def getDebateUrls(start_date: datetime, end_date: datetime):
-    # get all the urls in https://www.theyworkforyou.com/pwdata/scrapedxml/debates/ after start date
-    response = requests.get('https://www.theyworkforyou.com/pwdata/scrapedxml/debates/', timeout=60)
-    response.raise_for_status()
+    response = fetch_url(DEBATES_URL)
     soup = BeautifulSoup(response.content, 'html.parser')
-
-    rows = soup.find_all('tr')
-
     filtered_links = []
-    for row in rows:
-        columns = row.find_all('td')
-        if len(columns) == 5:
-            href = columns[1].find('a')['href']
-            file_name = columns[1].find('a').text #e.g. debates2024-07-23c.xml
-            if file_name.startswith('debates'):
-                date_str = file_name[7:17]
-                if date_str:
-                    link_date = datetime.strptime(date_str, "%Y-%m-%d")
-                    if link_date >= start_date and link_date <= end_date:
-                        filtered_links.append('https://www.theyworkforyou.com/pwdata/scrapedxml/debates/'+href)
-    return filtered_links
+    saw_debates = False
+    for anchor in soup.find_all('a', href=True):
+        href = anchor['href']
+        match = re.fullmatch(r'debates(\d{4}-\d{2}-\d{2})[a-z]*\.xml', href)
+        if not match:
+            continue
+        saw_debates = True
+        link_date = datetime.strptime(match.group(1), "%Y-%m-%d")
+        if start_date <= link_date <= end_date:
+            filtered_links.append(urljoin(DEBATES_URL, href))
+    if not saw_debates:
+        raise RuntimeError("UK directory response contained no debate XML links")
+    return list(dict.fromkeys(filtered_links))
 
 def getSpeeches(url:str):
     # input e.g. https://www.theyworkforyou.com/pwdata/scrapedxml/debates/debates2024-07-26b.xml
     try:
-        response = requests.get(url, timeout=60)
-        response.raise_for_status()
+        response = fetch_url(url)
         soup = BeautifulSoup(response.content,features="xml") #pip3 install lxml
         speeches = soup.find_all('speech')
         result = []
@@ -57,9 +83,9 @@ def getSpeeches(url:str):
                         }
             result.append(partition)
         return result
-    except:
-        raise Exception
-        # print(f'failed to get result for url: {url}')
+    except Exception:
+        print(f'Failed to retrieve or parse UK debate: {url}', flush=True)
+        raise
             
     
 if __name__ == '__main__':
