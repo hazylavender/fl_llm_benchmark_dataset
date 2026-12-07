@@ -7,7 +7,7 @@ import argparse
 import re
 import os
 from bs4 import BeautifulSoup
-from utils import get_start_and_end_dates, clean_text, starts_with_any
+from utils import get_start_and_end_dates, clean_text, starts_with_any, retry_get
 
 API_RATE_LIMIT = 5000
 API_KEY = os.getenv("GOVINFO_API_KEY")
@@ -27,8 +27,7 @@ class USCongressionalRecordFetcher:
         start_date_str = start_date.strftime('%Y-%m-%d')
         end_date_str = end_date.strftime('%Y-%m-%d')
         url = f'https://api.govinfo.gov/published/{start_date_str}/{end_date_str}?pageSize=1000&collection=CREC&offsetMark=%2A&api_key={api_key}'
-        response = requests.get(url, timeout=60)
-        self.update_api_call_counter_and_sleep()
+        response = retry_get(url, on_attempt=self.update_api_call_counter_and_sleep)
         if response.status_code == 200:
             return response.json()
         else:
@@ -37,7 +36,9 @@ class USCongressionalRecordFetcher:
             raise RuntimeError("GovInfo package request failed")
 
     def get_package_id_from_collection_response(self, response_json):
-        packages = response_json.get('packages', None)
+        packages = response_json.get('packages')
+        if not isinstance(packages, list):
+            raise ValueError('Unexpected GovInfo response: packages must be a list')
         if packages:
             return [p['packageId'] for p in packages]
         else:
@@ -45,8 +46,7 @@ class USCongressionalRecordFetcher:
 
     def get_all_doc_from_package_id(self, package_id, api_key):
         url = f'https://api.govinfo.gov/packages/{package_id}/granules?pageSize=1000&offsetMark=%2A&api_key={api_key}'
-        response = requests.get(url, timeout=60)
-        self.update_api_call_counter_and_sleep()
+        response = retry_get(url, on_attempt=self.update_api_call_counter_and_sleep)
         if response.status_code == 200:
             return response.json()
         else:
@@ -56,7 +56,9 @@ class USCongressionalRecordFetcher:
 
     def get_all_partitions_from_a_package(self, package_id, api_key):
         package_response = self.get_all_doc_from_package_id(package_id, api_key)
-        list_of_pages = package_response.get('granules', [])    
+        list_of_pages = package_response.get('granules')
+        if not isinstance(list_of_pages, list):
+            raise ValueError('Unexpected GovInfo response: granules must be a list')    
         result = []
         for page in list_of_pages:
             granule_link = page.get('granuleLink', None)
@@ -109,8 +111,7 @@ class USCongressionalRecordFetcher:
 
     def get_content_from_granual_link(self, url: str, api_key:str):
         url = url.replace('summary', f'htm?api_key={api_key}')
-        response = requests.get(url, timeout=60)
-        self.update_api_call_counter_and_sleep()
+        response = retry_get(url, on_attempt=self.update_api_call_counter_and_sleep)
         if response.status_code == 200:
             return response.content
         else:
