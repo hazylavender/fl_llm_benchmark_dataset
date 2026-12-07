@@ -2,7 +2,7 @@ import requests
 from datetime import datetime
 from urllib.parse import urljoin
 import os
-from utils import get_dates_in_a_month
+from utils import get_dates_in_a_month, retry_get
 import json
 from bs4 import BeautifulSoup
 
@@ -23,13 +23,16 @@ def get_speech_data(date: datetime):
 
     while next_url:
         try:
-            response = requests.get(next_url, params=params if next_url == speeches_endpoint else None, headers=headers, timeout=60)
+            response = retry_get(next_url, params=params if next_url == speeches_endpoint else None, headers=headers)
             response.raise_for_status()
             if not response.content.strip():
                 raise RuntimeError("Empty Canadian API response")
             data = response.json()
 
-            for item in data.get('objects', []):
+            if not isinstance(data.get('objects'), list) or not isinstance(data.get('pagination'), dict):
+                raise ValueError('Unexpected Canadian API schema: expected objects and pagination')
+
+            for item in data['objects']:
                 full_url = urljoin(base_api_url, item.get('url')) if item.get('url') else None
 
                 subject_title = (
@@ -81,7 +84,9 @@ if __name__ == '__main__':
     
     data = []
     for date in dates:
-        data.extend(get_speech_data(date))
+        speeches = get_speech_data(date)
+        print(f'Canada {date}: {len(speeches)} records', flush=True)
+        data.extend(speeches)
     
     result_dir = './result/ca'
     if not os.path.exists(result_dir):

@@ -10,3 +10,4 @@
 !utils.py
 !tests/
 !tests/test_pipeline.py
+!tests/test_completeness.py
