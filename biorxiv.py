@@ -1,7 +1,7 @@
 import requests
 import argparse
 import json
-from utils import get_start_and_end_dates, file_exists_in_hf_repo
+from utils import get_start_and_end_dates, file_exists_in_hf_repo, retry_get
 from huggingface_hub import HfApi
 from datetime import datetime
 import os
@@ -37,13 +37,15 @@ if __name__ == '__main__':
     result = []
     while (count == 100):
         url = f'https://api.biorxiv.org/details/biorxiv/{start_date_str}/{end_date_str}/{cursor}'
-        response = requests.get(url, timeout=60)
+        response = retry_get(url)
         response.raise_for_status()
         content = response.json()
         messages = content.get('messages', [])
         if not messages or messages[0].get('status') != 'ok':
             raise RuntimeError("Unexpected bioRxiv API response")
-        collection = content.get('collection', [])
+        collection = content.get('collection')
+        if not isinstance(collection, list):
+            raise ValueError('Unexpected bioRxiv response: collection must be a list')
         count = len(collection)
         cursor += count
         collection = filter_license(collection)
