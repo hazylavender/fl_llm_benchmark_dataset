@@ -10,8 +10,7 @@ from bs4 import BeautifulSoup
 from utils import get_start_and_end_dates, clean_text, starts_with_any
 
 API_RATE_LIMIT = 5000
-API_KEY = 'n8PasSTHypf2IrWubb3WkpFKqUTNz4U98tJieYiW'
-# '0hX0eme3Y5XMGMLRSp7orTlpzUCKnugtB0IOo5c6'
+API_KEY = os.getenv("GOVINFO_API_KEY")
 
 class USCongressionalRecordFetcher:
     def __init__(self):
@@ -28,32 +27,32 @@ class USCongressionalRecordFetcher:
         start_date_str = start_date.strftime('%Y-%m-%d')
         end_date_str = end_date.strftime('%Y-%m-%d')
         url = f'https://api.govinfo.gov/published/{start_date_str}/{end_date_str}?pageSize=1000&collection=CREC&offsetMark=%2A&api_key={api_key}'
-        response = requests.get(url)
+        response = requests.get(url, timeout=60)
         self.update_api_call_counter_and_sleep()
         if response.status_code == 200:
             return response.json()
         else:
             print(
                 f"Failed to fetch data from {start_date_str} to {end_date_str}: {response.status_code}")
-            return None
+            raise RuntimeError("GovInfo package request failed")
 
     def get_package_id_from_collection_response(self, response_json):
         packages = response_json.get('packages', None)
         if packages:
             return [p['packageId'] for p in packages]
-        else: 
-            return None
+        else:
+            return []
 
     def get_all_doc_from_package_id(self, package_id, api_key):
         url = f'https://api.govinfo.gov/packages/{package_id}/granules?pageSize=1000&offsetMark=%2A&api_key={api_key}'
-        response = requests.get(url)
+        response = requests.get(url, timeout=60)
         self.update_api_call_counter_and_sleep()
         if response.status_code == 200:
             return response.json()
         else:
             print(
                 f"Failed to fetch data for {package_id}: {response.status_code}")
-            return None
+            raise RuntimeError("GovInfo granule list request failed")
 
     def get_all_partitions_from_a_package(self, package_id, api_key):
         package_response = self.get_all_doc_from_package_id(package_id, api_key)
@@ -63,7 +62,7 @@ class USCongressionalRecordFetcher:
             granule_link = page.get('granuleLink', None)
             granule_id = page.get('granuleId', None) # partition_id
             chamber = page.get('granuleClass', None)
-            if not granule_link and granule_id:
+            if not granule_link or not granule_id:
                 continue
             content = self.get_content_from_granual_link(granule_link, api_key)
             if not content:
@@ -110,14 +109,14 @@ class USCongressionalRecordFetcher:
 
     def get_content_from_granual_link(self, url: str, api_key:str):
         url = url.replace('summary', f'htm?api_key={api_key}')
-        response = requests.get(url)
+        response = requests.get(url, timeout=60)
         self.update_api_call_counter_and_sleep()
         if response.status_code == 200:
             return response.content
         else:
             print(
-                f"Failed to fetch data for {url}: {response.status_code}")
-            return None
+                f"Failed to fetch granule: {response.status_code}")
+            raise RuntimeError("GovInfo granule request failed")
 
     def _get_date_from_granuleId(self, granule_id):
         # example CREC-2024-06-13-pt1-PgS4098-2
@@ -223,6 +222,11 @@ if __name__ == '__main__':
         os.makedirs(result_dir)
     date_str = start_date.strftime('%Y-%m')
     file_path = os.path.join(result_dir, f'{date_str}.json')
+    if not API_KEY:
+        raise RuntimeError("Set GOVINFO_API_KEY in the runtime environment")
+    # Start fresh to avoid duplicate speeches on a retry.
+    with open(file_path, 'w') as fw:
+        json.dump([], fw)
     fetcher = USCongressionalRecordFetcher()
     collection_resposne = fetcher.get_congressional_record_packages(start_date, end_date, API_KEY)
     package_ids = fetcher.get_package_id_from_collection_response(collection_resposne)
